@@ -1,0 +1,25 @@
+[Unit]
+Description=Mybots — bots IA privés (local + Internet via reverse-proxy)
+After=network.target
+
+[Service]
+Type=simple
+# Adapter: utilisateur dédié conseillé (useradd --system mybots), répertoires ci-dessous.
+User=mybots
+WorkingDirectory=/opt/mybots
+Environment=MYBOTS_HOST=127.0.0.1
+Environment=MYBOTS_PORT=8787
+Environment=MYBOTS_DATA_DIR=/var/lib/mybots
+# Clés API injectées ici (jamais dans le code): décommenter au besoin
+# Environment=OPENAI_API_KEY=
+# Environment=ANTHROPIC_API_KEY=
+ExecStart=/usr/bin/node /opt/mybots/server/server.mjs
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/mybots
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

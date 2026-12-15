@@ -1,0 +1,14 @@
+# Caddy — TLS automatique, recommandé pour exposer Mybots sur Internet.
+# 1) Pointez un DNS (ex. mybots.example.com) vers votre VPS.
+# 2) Remplacez le nom, copiez vers /etc/caddy/Caddyfile, systemctl reload caddy.
+mybots.example.com {
+	encode gzip
+	reverse_proxy 127.0.0.1:8787
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+	}
+	log {
+		output file /var/log/caddy/mybots.log
+		format json
+	}
+}

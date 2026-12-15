@@ -1,0 +1,10 @@
+#!/usr/bin/env xdg-open
+[Desktop Entry]
+Name=Mybots
+Comment=Bots IA privés — local et Internet (Mybots)
+Exec=/home/jassor/Mybots/scripts/open-mybots.sh
+Icon=face-cool
+Terminal=false
+Type=Application
+Categories=Development;Network;
+StartupWMClass=mybots

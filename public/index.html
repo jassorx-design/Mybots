@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" id="metaThemeColor" content="#0d1017">
+<title>Mybots — mes bots, en privé</title>
+<script>/* Thème appliqué avant le CSS : pas de flash. Préférence: mybots_theme = light|dark|system */
+try{var t=localStorage.getItem("mybots_theme")||"system";var d=t==="system"?(matchMedia("(prefers-color-scheme: light)").matches?"light":"dark"):t;document.documentElement.dataset.theme=d;document.documentElement.dataset.themePref=t;}catch(e){document.documentElement.dataset.theme="dark";}
+</script>
+<link rel="stylesheet" href="/style.css?v=19"></head>
+<body>
+<div id="login" class="login hidden">
+  <div class="card">
+    <h1><span class="loginBot">🤖</span> Mybots</h1><p>Workspace privé multi-bots — local &amp; distant.</p>
+    <label>Token d'accès (fichier <code>token</code> du serveur, ou <code>~/.config/mybots/connection.json</code>)</label>
+    <input id="tokenInput" type="password" placeholder="Coller le token…" autocomplete="current-password">
+    <button id="loginBtn" class="primary">Entrer</button>
+    <button id="localLoginBtn" style="width:100%;margin-top:8px">🖥️ Je suis sur cette machine — connexion locale</button>
+    <p class="hint">Sur cette machine : un clic suffit (le serveur vérifie que la requête vient de <code>127.0.0.1</code>). Depuis un autre appareil / Internet : collez le token du fichier <code>~/.local/share/mybots/token</code> (commande : <code>cat ~/.local/share/mybots/token</code>).</p>
+    <p class="hint" id="loginErr"></p>
+  </div>
+</div>
+
+<div id="app" class="app hidden">
+  <aside>
+    <header><span class="logo"><span class="logoBot">🤖</span> Mybots</span><span class="headActions"><span id="connDot" title="connexion">●</span><button id="themeToggle" type="button" title="Basculer clair / sombre" aria-label="Basculer clair / sombre">☀️</button></span></header>
+    <nav class="tabs" role="tablist" aria-label="Sections">
+      <button data-tab="bots" class="tab active" role="tab" aria-selected="true"><span class="tabIcon">🤖</span>Bots</button>
+      <button data-tab="routines" class="tab" role="tab" aria-selected="false"><span class="tabIcon">⏰</span>Routines</button>
+      <button data-tab="workflows" class="tab" role="tab" aria-selected="false"><span class="tabIcon">🔀</span>Workflows</button>
+      <button data-tab="settings" class="tab" role="tab" aria-selected="false"><span class="tabIcon">⚙️</span>Réglages</button>
+    </nav>
+    <section id="tab-bots">
+      <div class="row"><h3>Agents</h3><button id="newAgentBtn" title="Nouvel agent">＋</button></div>
+      <ul id="agentList" class="list"></ul>
+      <div class="row"><h3>Canaux</h3><button id="newChannelBtn" title="Nouveau canal">＋</button></div>
+      <ul id="channelList" class="list"></ul>
+      <div class="row"><h3>Tâches récentes</h3></div><ul id="deliveryList" class="list small"></ul>
+    </section>
+    <section id="tab-routines" class="hidden">
+      <div class="row"><h3>Routines</h3><button id="newRoutineBtn" title="Nouvelle routine" aria-label="Nouvelle routine">＋</button></div>
+      <ul id="routineList" class="list"></ul>
+      <p class="hint" id="routineHint">Cron, une fois, intervalle ou webhook. Le « script de contrôle » (check) peut sauter l'appel au modèle quand il n'y a rien à faire.</p>
+      <h3>✨ Exemples pré-établis</h3><div id="routinePresets" class="presetGrid"></div>
+    </section>
+    <section id="tab-workflows" class="hidden">
+      <div class="row"><h3>Workflows</h3><button id="newWorkflowBtn" title="Nouveau workflow" aria-label="Nouveau workflow">＋</button></div>
+      <ul id="workflowList" class="list"></ul>
+      <div id="workflowRunBox" class="runBox hidden"><div class="row"><b>Dernier lancement</b><button id="workflowRunClose" type="button" title="Masquer" aria-label="Masquer">✕</button></div><pre id="workflowRuns" class="hint"></pre></div>
+      <h3>✨ Exemples pré-établis</h3><div id="workflowPresets" class="presetGrid"></div>
+    </section>
+    <section id="tab-settings" class="hidden">
+      <div class="settingsCard">
+        <h3>🎨 Apparence</h3>
+        <label>Thème
+          <select id="themeSelect"><option value="system">Système (auto)</option><option value="light">☀️ Clair</option><option value="dark">🌙 Sombre</option></select></label>
+        <p class="hint">Le choix est mémorisé sur cet appareil. « Système » suit le réglage clair/sombre de l’OS.</p>
+      </div>
+      <div class="settingsCard">
+        <h3>Providers détectés</h3><div id="detectOut" class="hint">…</div>
+      </div>
+      <div class="settingsCard">
+        <h3>Réglages serveur</h3>
+        <label>Parallélisme max <span class="hint">(1–16)</span> <input id="setParallel" type="number" min="1" max="16" step="1"></label>
+        <label>Historique (tours) <span class="hint">(0–100)</span> <input id="setHistory" type="number" min="0" max="100" step="1"></label>
+        <label class="check"><input id="setShell" type="checkbox"> Autoriser les scripts shell des routines/workflows</label>
+        <button id="saveSettingsBtn" class="primary">Enregistrer</button>
+        <div id="settingsResult" class="result" role="status" aria-live="polite"></div>
+      </div>
+      <div class="settingsCard">
+        <h3>Fournisseurs (providers) HTTP</h3>
+        <div id="providerList" class="providerList"><span class="hint">…</span></div>
+        <label>Identifiant <input id="provId" placeholder="ex. mistral, deepseek, mon-llm-local"></label>
+        <label>Nom affiché <input id="provLabel" placeholder="ex. Mistral AI"></label>
+        <label>URL de base (compatible OpenAI, ou Anthropic) <input id="provBase" inputmode="url" placeholder="https://api.example.com/v1"></label>
+        <label>Variable d'environnement de la clé (jamais la clé elle-même) <input id="provKeyEnv" placeholder="ex. MISTRAL_API_KEY — vide si aucune clé"></label>
+        <label>Format <select id="provFormat"><option value="openai">OpenAI-compatible (/chat/completions)</option><option value="anthropic">Anthropic (/messages)</option></select></label>
+        <button id="addProviderBtn" class="primary">Ajouter / mettre à jour le fournisseur</button>
+        <div id="providerResult" class="result" role="status" aria-live="polite"></div>
+        <p class="hint">La clé se place dans le fichier <code>~/.config/mybots/server.env</code> (une ligne <code>MISTRAL_API_KEY=…</code>, permissions 600), jamais dans ce formulaire, puis redémarrez Mybots (<code>fuser -k 8787/tcp; ./mybots</code>). Pour un fournisseur <strong>CLI local</strong> (un programme installé), pas besoin de l'ajouter ici : créez un agent avec le champ « Commande CLI personnalisée ».</p>
+      </div>
+      <div class="settingsCard">
+        <h3>📧 Messagerie (IMAP → résumé quotidien → SMTP)</h3>
+        <label>Préréglage <select id="mailPreset"><option value="">Personnalisé</option><option value="gmail">Gmail</option><option value="outlook">Outlook / Microsoft 365</option></select></label>
+        <div class="fieldGrid">
+          <label>IMAP — hôte <input id="mImapHost" placeholder="imap.gmail.com"></label>
+          <label>IMAP — port <input id="mImapPort" type="number" placeholder="993"></label>
+          <label>IMAP — utilisateur (votre adresse) <input id="mImapUser" placeholder="vous@exemple.com"></label>
+          <label>IMAP — variable du mot de passe <input id="mImapPassEnv" placeholder="IMAP_PASSWORD"></label>
+          <label>SMTP — hôte <input id="mSmtpHost" placeholder="smtp.gmail.com"></label>
+          <label>SMTP — port <input id="mSmtpPort" type="number" placeholder="587"></label>
+          <label>SMTP — utilisateur <input id="mSmtpUser" placeholder="vous@exemple.com"></label>
+          <label>SMTP — variable du mot de passe <input id="mSmtpPassEnv" placeholder="SMTP_PASSWORD"></label>
+          <label>SMTP — expéditeur (From) <input id="mSmtpFrom" placeholder="vous@exemple.com"></label>
+          <label>Destinataire des résumés <input id="mSmtpTo" type="email" placeholder="vous@exemple.com"></label>
+        </div>
+        <div class="row wrapBtns"><button id="saveMailBtn" class="primary">Enregistrer la messagerie</button><button id="testMailBtn">Tester la connexion IMAP</button></div>
+        <div id="mailResult" class="hint result" role="status" aria-live="polite"></div>
+        <p class="hint">Les mots de passe ne sont jamais saisis ici : mettez <code>IMAP_PASSWORD=…</code> et/ou <code>SMTP_PASSWORD=…</code> dans <code>~/.config/mybots/server.env</code> (600), puis redémarrez. Gmail/Outlook exigent un <strong>mot de passe d’application</strong>. Ensuite, créez la routine « 📧 Résumé quotidien de ma messagerie ».</p>
+      </div>
+      <div class="settingsCard">
+        <h3>Serveurs MCP</h3><pre id="mcpOut" class="hint"></pre>
+      </div>
+      <button id="logoutBtn" class="dangerBtn">Changer de token</button>
+    </section>
+  </aside>
+
+  <main>
+    <div id="chatHead"><h2 id="chatTitle">Choisissez un agent</h2><span id="chatSub" class="hint"></span>
+      <span class="spacer"></span>
+      <button id="cancelBtn" class="danger hidden">■ Arrêter le tour</button>
+      <button id="editAgentBtn" class="hidden">✏️ Modifier</button>
+      <button id="clearBtn">Nouveau chat</button></div>
+    <div id="channelPanel" class="channelPanel hidden">
+      <div class="row wrap">
+        <span id="channelMembersLabel" class="hint"></span>
+        <span class="row" style="gap:6px">
+          <select id="channelTarget" title="Destinataire du prochain message"><option value="">Envoyer à : tous les agents</option></select>
+          <button id="editChannelBtn">✏️ Modifier</button>
+          <button id="addDocBtn">📎 Document</button>
+          <input type="file" id="docInput" class="hidden" multiple accept=".txt,.md,.csv,.json,.js,.ts,.py,.html,.xml,.log,.ini,.yml,.yaml">
+          <button id="addTaskBtn">➕ Tâche</button>
+          <button id="seqConfigBtn" title="Configurer la chaîne d’agents">🔗 Séquence</button>
+          <button id="runSeqBtn" title="Lancer la séquence configurée">▶ Lancer la séquence</button>
+        </span>
+      </div>
+      <div id="channelDocs" class="hint"></div>
+      <div id="channelTasks"></div>
+      <div id="channelRunStatus" class="hint"></div>
+    </div>
+    <div id="messages"></div>
+    <form id="composer">
+      <textarea id="composerText" rows="3" placeholder="Écrivez une tâche pour cet agent… (Ctrl+Entrée pour envoyer)"></textarea>
+      <button class="primary" type="submit">Envoyer</button>
+    </form>
+  </main>
+</div>
+
+<dialog id="agentDialog"><form method="dialog" id="agentForm">
+  <h3 id="agentDialogTitle">Nouvel agent</h3>
+  <label>Nom <input name="name" required></label>
+  <label>Provider
+    <select name="provider" id="agentProviderSelect">
+      <option value="echo">echo (démo, sans clé)</option>
+      <option value="codex">Codex CLI (installé)</option>
+      <option value="claude">Claude Code CLI</option>
+      <option value="grok">Grok CLI</option>
+      <option value="hermes">Hermes Agent</option>
+      <option value="opencode">OpenCode</option>
+      <option value="ollama">Ollama HTTP (127.0.0.1:11434)</option>
+      <option value="openai">OpenAI API</option>
+      <option value="anthropic">Anthropic API</option>
+      <option value="openrouter">OpenRouter</option>
+      <option value="xai">xAI (Grok API)</option>
+      <option value="lmstudio">LM Studio (local)</option>
+    </select></label>
+  <label>Modèle — menu déroulant (modèles de cette machine pour Ollama/LM Studio ; modèles du fournisseur sinon)
+    <select id="modelSelect"><option value="">— choisir dans le menu —</option></select></label>
+  <div class="row" style="gap:8px;margin:-4px 0 8px">
+    <button type="button" id="pickFastestBtn">⚡ Le plus rapide</button>
+    <button type="button" id="pickBestBtn">⭐ Le plus adapté</button>
+  </div>
+  <p class="hint" id="modelHint">Choisissez « Ollama » ou « LM Studio » pour lister les modèles de cette machine.</p>
+  <label>Modèle (texte libre — écrase le menu si modifié) <input name="model" id="agentModelInput" placeholder="ex. qwen2.5-coder:1.5b, llama3.2:1b, gpt-5…"></label>
+  <label>Instructions (personnalité, règles) <textarea name="instructions" rows="4"></textarea></label>
+  <label>Workspace (dossier de travail) <input name="workspace" placeholder="vide = dossier dédié automatique"></label>
+  <label>Emoji <input name="emoji" style="width:4em" placeholder="🤖"></label>
+  <label>Avatar animé 3D (prioritaire sur l'emoji, affiché quand l'agent est sélectionné)
+    <select name="avatar" id="avatarSelect">
+      <option value="">— Emoji actuel —</option>
+      <option value="orbi">🪐 Orbi — sphère orbitale</option>
+      <option value="halo">◎ Halo — anneau-satellite</option>
+      <option value="volt">⚡ Volt — robot antenne</option>
+      <option value="nova">🚀 Nova — fusée-bot</option>
+      <option value="pixel">👾 Pixel — rétro 8-bit</option>
+      <option value="mech">🤖 Méch — gros robot</option>
+      <option value="coco">🎧 Coco — casque audio</option>
+      <option value="prism">💎 Prism — pyramide</option>
+    </select></label>
+  <p class="hint">Aperçu : <span id="avatarPreview"></span></p>
+  <div class="row" style="gap:10px;align-items:start">
+    <label style="flex:1">Température (0–2, vide = défaut du modèle)<input name="temperature" type="number" step="0.1" min="0" max="2" placeholder="ex. 0.2 pour un petit modèle local"></label>
+    <label style="flex:1">Historique (tours, vide = défaut serveur)<input name="historyLimit" type="number" min="0" placeholder="ex. 4 pour le 350M"></label>
+  </div>
+  <label>Skills (compétences injectées au prompt — dont les 282 personas Agency Agents)
+    <input id="skillSearch" type="search" placeholder="Rechercher… (ex. senior, marketing, security, demo)"></label>
+  <div id="skillsPicker" class="skillsPicker"><span class="hint">Chargement des compétences…</span></div>
+  <p class="hint" id="skillsCount"></p>
+  <label class="check"><input type="checkbox" name="localScripts" checked> Scripts locaux / CLI accessible</label>
+  <label>Commande CLI personnalisée (optionnel — tout programme local, ex. un nouveau CLI)
+    <input name="command" placeholder='["moncli","run","{prompt}"]'></label>
+  <p class="hint">Jetons acceptés : <code>{prompt}</code> <code>{model}</code> <code>{effort}</code> <code>{workspace}</code>. Si ce champ est rempli, il remplace le preset du provider.</p>
+  <label class="check"><input type="checkbox" name="promptViaStdin"> Envoyer le prompt complet sur stdin (pour les CLI de type chat)</label>
+  <div class="row end"><button value="cancel" formnovalidate>Annuler</button><button id="agentSave" class="primary" value="save">Créer</button></div>
+</form></dialog>
+
+<dialog id="channelDialog"><form method="dialog" id="channelForm">
+  <h3 id="channelDialogTitle">Nouveau canal</h3>
+  <label>Nom <input name="name" required></label>
+  <label>Sujet / objectif <input name="topic" placeholder="De quoi parle ce canal ?"></label>
+  <label>Agents membres</label>
+  <div id="channelMembers" class="skillsPicker"></div>
+  <p class="hint">Les messages du canal sont envoyés aux agents cochés (sauf destinataire précis choisi dans le panneau du canal). Les documents ajoutés au canal sont injectés dans leur contexte.</p>
+  <div class="row end"><button value="cancel" formnovalidate>Annuler</button><button id="channelSaveBtn" class="primary" value="save">Créer</button></div>
+</form></dialog>
+
+<dialog id="taskDialog"><form method="dialog" id="taskForm">
+  <h3>Nouvelle tâche de canal</h3>
+  <label>Titre <input name="title" required></label>
+  <label>Consigne pour l’agent <textarea name="prompt" rows="4"></textarea></label>
+  <label>Agent ciblé <select name="agentId" id="taskAgent"><option value="">Tous les agents du canal</option></select></label>
+  <div class="row end"><button value="cancel" formnovalidate>Annuler</button><button class="primary" value="save">Ajouter</button></div>
+</form></dialog>
+
+<dialog id="sequenceDialog"><form method="dialog" id="sequenceForm">
+  <h3>🔗 Séquence du canal (chaîne d’agents)</h3>
+  <p class="hint">Les étapes tournent dans l’ordre, automatiquement : la réponse de chaque agent devient `{prev}` pour l’étape suivante, `{input}` est la tâche initiale. Arrêt si une étape échoue (bouton ■ Arrêter du canal).</p>
+  <div id="seqSteps"></div>
+  <button type="button" id="addSeqStepBtn">➕ Ajouter une étape</button>
+  <div class="row end"><button value="cancel" formnovalidate>Annuler</button><button class="primary" value="save">Enregistrer la séquence</button></div>
+</form></dialog>
+
+<dialog id="sequenceRunDialog"><form method="dialog" id="sequenceRunForm">
+  <h3>▶ Lancer la séquence</h3>
+  <label>Tâche initiale (pour {input}) <textarea name="input" rows="3" required placeholder="Ex. Prépare le résumé des e-mails du jour et envoie-le…"></textarea></label>
+  <div class="row end"><button value="cancel" formnovalidate>Annuler</button><button class="primary" value="go">Lancer</button></div>
+</form></dialog>
+
+<dialog id="routineDialog"><form method="dialog" id="routineForm">
+  <h3 id="routineDialogTitle">Nouvelle routine</h3>
+  <label>Nom <input name="name" required></label>
+  <label>Agent <select name="agentId" id="routineAgent" required></select></label>
+  <label>Prompt <textarea name="prompt" rows="3" required></textarea></label>
+  <label>Déclencheur
+    <select name="schedule" id="routineSchedule"><option value="cron">Cron</option><option value="interval">Intervalle</option><option value="once">Une fois</option><option value="webhook">Webhook</option></select></label>
+  <label data-sched="cron">Cron <input name="cron" placeholder="0 9 * * 1-5"></label>
+  <label data-sched="interval">Intervalle (ms) <input name="intervalMs" type="number" min="1000" step="1000" placeholder="3600000"></label>
+  <label data-sched="once">Date/heure (une fois) <input name="runAt" type="datetime-local"></label>
+  <p class="hint" data-sched="webhook">Déclenchée par un appel HTTP <code>POST /hooks/&lt;id&gt;</code> avec son secret dédié (affiché dans la liste après création).</p>
+  <fieldset class="group"><legend>Script de contrôle</legend>
+  <label>Script de contrôle (shell, vide = toujours exécuter ; sa sortie remplace {check} dans le prompt) <input name="checkScript" placeholder="test -s .mybots/inbox.md && cat .mybots/inbox.md"></label>
+  <label class="check"><input type="checkbox" name="allowShell"> Autoriser ce script de contrôle (shell)</label>
+  <label class="check"><input type="checkbox" name="retryUntilSuccess"> 🔁 Réessayer chaque heure jusqu’à réussite (max 12 fois — échec messagerie, agent ou envoi)</label>
+  </fieldset>
+  <fieldset class="group"><legend>📧 Messagerie (optionnel)</legend>
+  <label class="check"><input type="checkbox" name="mailEnabled"> Lire la messagerie pour cette routine (remplace {mail} dans le prompt)</label>
+  <div id="mailFields">
+  <label>Dossier IMAP <input name="mailFolder" value="INBOX"></label>
+  <label>Messages max <input name="mailMax" type="number" value="20" min="1" max="100"></label>
+  <label>Expéditeur contient <input name="mailFrom" placeholder="(vide = tout)"></label>
+  <label>Objet contient <input name="mailSubject" placeholder="(vide = tout)"></label>
+  <label>Depuis (jours, 0 = tout) <input name="mailSince" type="number" value="1" min="0"></label>
+  <label class="check"><input type="checkbox" name="mailUnread"> Non lus seulement</label>
+  <label>Envoyer le résumé par e-mail à <input name="mailSendTo" type="email" placeholder="(vide = résumé dans Mybots seulement)"></label>
+  </div></fieldset>
+  <div class="row end"><button value="cancel" formnovalidate>Annuler</button><button id="routineSaveBtn" class="primary" value="save">Créer</button></div>
+</form></dialog>
+
+<dialog id="workflowDialog"><form method="dialog" id="workflowForm">
+  <h3 id="workflowDialogTitle">Nouveau workflow</h3>
+  <label>Nom <input name="name" required></label>
+  <label>Étapes (JSON) — types: agent {agentId,prompt:"…{prev}…"}, shell {command}, http {url,method}
+    <textarea name="steps" rows="8" required>[{"type":"agent","agentId":"AGT_ID","prompt":"Résume: {prev}"}]</textarea></label>
+  <p class="hint" id="workflowStepsErr" role="alert"></p>
+  <div class="row end"><button value="cancel" formnovalidate>Annuler</button><button id="workflowSaveBtn" class="primary" value="save">Créer</button></div>
+</form></dialog>
+
+<script type="module" src="/app.js?v=19"></script>
+</body></html>

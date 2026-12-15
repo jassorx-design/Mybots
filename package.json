@@ -1,0 +1,17 @@
+{
+  "name": "mybots",
+  "version": "1.0.0",
+  "description": "Mybots — workspace privé et optimisé pour bots/agents IA, local et via Internet. Zéro dépendance.",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20.0.0" },
+  "bin": {
+    "mybots": "./server/server.mjs",
+    "mybots-cli": "./cli/mybots-cli.mjs"
+  },
+  "scripts": {
+    "start": "node server/server.mjs",
+    "cli": "node cli/mybots-cli.mjs",
+    "test": "node tests/smoke.mjs"
+  }
+}

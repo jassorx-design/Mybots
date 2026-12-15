@@ -1,0 +1,16 @@
+# Données et secrets locaux — jamais versionnés
+data/
+*.log
+node_modules/
+.env
+.env.*
+server.env
+connection.json
+token
+__pycache__/
+*.pyc
+.DS_Store
+
+# Collection Agency Agents importée localement (régénérable via scripts/import-agency-agents.mjs)
+skills/agency-*/
+optional-skills/

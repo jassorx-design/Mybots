@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Lanceur Mybots (serveur) — usage: ./mybots [--host H] [--port P] [--data-dir D]
+# Clés API: mettez-les dans ~/.config/mybots/server.env (fichier 0600, lignes KEY=valeur),
+# jamais en argument de commande (visible dans l'historique et les processus).
+set -e
+cd "$(dirname "$0")"
+ENV_FILE="${MYBOTS_ENV_FILE:-$HOME/.config/mybots/server.env}"
+if [ -f "$ENV_FILE" ]; then set -a; . "$ENV_FILE"; set +a; fi
+exec node server/server.mjs "$@"
