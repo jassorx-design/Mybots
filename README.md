@@ -11,6 +11,8 @@ sans compte cloud, sans télémétrie, et avec vos clés API dans l'environnemen
 > Clean-room : Mybots a été construit à partir de l'analyse comportementale de l'artefact OpenBot
 > (voir `docs/OPENBOT-ANALYSIS.md`), sans copier son code (licence PolyForm Noncommercial).
 
+![Page principale de Mybots — agents, canaux et chat](docs/screenshot.png)
+
 ## Démarrage rapide (local)
 
 ```bash
