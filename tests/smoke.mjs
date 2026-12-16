@@ -1,5 +1,6 @@
 // Test bout-en-bout: démarre Mybots (provider echo, données temporaires), exerce l'API + la CLI.
 import { spawn } from "node:child_process";
+import { createServer as createHttpServer } from "node:http";
 import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,7 +9,24 @@ import { fileURLToPath } from "node:url";
 const ROOT = join(fileURLToPath(new URL("..", import.meta.url)));
 const dataDir = await mkdtemp(join(tmpdir(), "mybots-test-"));
 const PORT = 18987;
-const srv = spawn("node", [join(ROOT, "server/server.mjs"), "--port", String(PORT), "--data-dir", dataDir], { stdio: ["ignore", "pipe", "pipe"] });
+// Faux serveur Telegram Bot API local pour tester le connecteur sans vrai bot.
+const tgSent = []; let tgArmed = false;
+const tgStub = createHttpServer((req, res) => {
+  let body = ""; req.on("data", (c) => body += c); req.on("end", () => {
+    let j = {}; try { j = JSON.parse(body || "{}"); } catch {}
+    const reply = (o) => { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify(o)); };
+    if (req.url.endsWith("/getMe")) return reply({ ok: true, result: { id: 999, username: "mybots_test_bot", first_name: "MybotsTest" } });
+    if (req.url.endsWith("/sendMessage")) { tgSent.push(j); return reply({ ok: true, result: { message_id: 1 } }); }
+    if (req.url.endsWith("/getUpdates")) {
+      if (!tgArmed || Number(j.offset || 0) >= 102) return reply({ ok: true, result: [] });
+      return reply({ ok: true, result: [{ update_id: 101, message: { message_id: 5, text: "bonjour telegram", chat: { id: 555, type: "private", first_name: "Test" }, from: { id: 42, first_name: "Test" } } }] });
+    }
+    res.writeHead(404); res.end("{}");
+  });
+});
+await new Promise((r) => tgStub.listen(0, "127.0.0.1", r));
+const tgPort = tgStub.address().port;
+const srv = spawn("node", [join(ROOT, "server/server.mjs"), "--port", String(PORT), "--data-dir", dataDir], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, TELEGRAM_API_BASE: `http://127.0.0.1:${tgPort}`, TELEGRAM_BOT_TOKEN: "test-token" } });
 let logs = ""; srv.stdout.on("data", (c) => logs += c); srv.stderr.on("data", (c) => logs += c);
 const base = `http://127.0.0.1:${PORT}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -26,6 +44,13 @@ try {
   const agent = await api("/api/agents", { method: "POST", body: JSON.stringify({ name: "Demo", provider: "echo", model: "demo-1", instructions: "Sois concis." }) });
   check("création agent", !!agent.id, agent.id);
   check("agent via /v1 (compat CLI)", Array.isArray(await api("/v1/agents")));
+  await api("/api/settings", { method: "PATCH", body: JSON.stringify({ telegram: { enabled: true, botTokenEnv: "TELEGRAM_BOT_TOKEN", allowedUserIds: [42] } }) });
+  const tgMe = await api("/api/telegram/test", { method: "POST", body: "{}" });
+  check("Telegram getMe (stub)", tgMe.bot?.username === "mybots_test_bot");
+  tgArmed = true;
+  let tgReply = null;
+  for (let i = 0; i < 80 && !tgReply; i++) { tgReply = tgSent.find((m) => String(m.text || "").includes("bonjour telegram")); if (!tgReply) await sleep(250); }
+  check("Telegram polling -> agent echo -> réponse renvoyée", !!tgReply, tgReply ? String(tgReply.text).slice(0, 60) : "aucun envoi");
 
   const receipt = await api(`/api/agents/${agent.id}/messages`, { method: "POST", body: JSON.stringify({ text: "Bonjour Mybots", clientMessageId: "test-1" }) });
   const did = receipt.deliveries[0].id;

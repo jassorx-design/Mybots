@@ -98,6 +98,15 @@ try{var t=localStorage.getItem("mybots_theme")||"system";var d=t==="system"?(mat
         <p class="hint">Les mots de passe ne sont jamais saisis ici : mettez <code>IMAP_PASSWORD=…</code> et/ou <code>SMTP_PASSWORD=…</code> dans <code>~/.config/mybots/server.env</code> (600), puis redémarrez. Gmail/Outlook exigent un <strong>mot de passe d’application</strong>. Ensuite, créez la routine « 📧 Résumé quotidien de ma messagerie ».</p>
       </div>
       <div class="settingsCard">
+        <h3>📱 Telegram</h3>
+        <label class="check"><input type="checkbox" id="tgEnabled"> Activer le connecteur Telegram (polling)</label>
+        <label>Variable du token du bot <input id="tgTokenEnv" value="TELEGRAM_BOT_TOKEN"></label>
+        <label>Utilisateurs Telegram autorisés (ID, un par ligne — /id dans le bot pour le vôtre) <textarea id="tgAllowed" rows="3" placeholder="123456789"></textarea></label>
+        <label>Canal par défaut pour les nouveaux chats <select id="tgDefaultChannel"><option value="">Créer un canal automatique par chat</option></select></label>
+        <button id="saveTelegramBtn" class="primary">Enregistrer Telegram</button>
+        <button id="testTelegramBtn">Tester la connexion (getMe)</button>
+        <div id="tgResult" class="hint"></div>
+        <p class="hint">1) Dans Telegram, écrivez à <b>@BotFather</b> → <code>/newbot</code> → nom + username (<code>…_bot</code>) → copiez le token. 2) Mettez-le dans <code>~/.config/mybots/server.env</code> : <code>TELEGRAM_BOT_TOKEN=…</code> (jamais ici), puis redémarrez Mybots. 3) Écrivez <code>/start</code> à votre bot pour obtenir votre ID, ajoutez-le ci-dessus, enregistrez. Dans le chat : <b>/canaux</b>, <b>/canal &lt;id&gt;</b>, <b>/agent &lt;id&gt;</b>, <b>/tous</b>.</p>
         <h3>Serveurs MCP</h3><pre id="mcpOut" class="hint"></pre>
       </div>
       <button id="logoutBtn" class="dangerBtn">Changer de token</button>
@@ -251,6 +260,7 @@ try{var t=localStorage.getItem("mybots_theme")||"system";var d=t==="system"?(mat
   <label>Depuis (jours, 0 = tout) <input name="mailSince" type="number" value="1" min="0"></label>
   <label class="check"><input type="checkbox" name="mailUnread"> Non lus seulement</label>
   <label>Envoyer le résumé par e-mail à <input name="mailSendTo" type="email" placeholder="(vide = résumé dans Mybots seulement)"></label>
+  <label>Notifier aussi sur Telegram (ID du chat, vide = non) <input name="telegramChatId" placeholder="(vide) — /id dans votre bot Telegram pour l'obtenir"></label>
   </div></fieldset>
   <div class="row end"><button value="cancel" formnovalidate>Annuler</button><button id="routineSaveBtn" class="primary" value="save">Créer</button></div>
 </form></dialog>

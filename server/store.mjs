@@ -28,6 +28,7 @@ const DEFAULTS = () => ({
       xai:        { baseUrl: "https://api.x.ai/v1", apiKeyEnv: "XAI_API_KEY", format: "openai" },
     },
     mcpServers: {}, // name -> {command, args[], env{}}
+    telegram: { enabled: false, botTokenEnv: "TELEGRAM_BOT_TOKEN", allowedUserIds: [], defaultChannelId: null, chats: {}, offset: 0 },
     mail: { // mots de passe JAMAIS stockés ici: uniquement le nom de la variable d'environnement
       imap: { host: "", port: 993, secure: true, user: "", passwordEnv: "IMAP_PASSWORD" },
       smtp: { host: "", port: 587, secure: false, user: "", passwordEnv: "SMTP_PASSWORD", from: "", to: "" },

@@ -116,14 +116,118 @@ function formatMail(emails) {
   return emails.map((e, i) => `#${i + 1} De: ${e.from} | Date: ${e.date} | Objet: ${e.subject}\n${e.excerpt || "(corps vide)"}`).join("\n\n").slice(0, 14000);
 }
 
-function enqueueDelivery({ agentId, channelId = null, prompt, clientMessageId = null, source = "ui", routineId = null, taskId = null, routineTrigger = null, recordUserMessage = true }) {
+// ---------- Telegram (Bot API, polling getUpdates) ----------
+let tgBotInfo = null;
+function telegramCfg() { return S.settings.telegram || {}; }
+function telegramToken() { return process.env[telegramCfg().botTokenEnv || "TELEGRAM_BOT_TOKEN"] || ""; }
+function telegramApiBase() { return (process.env.TELEGRAM_API_BASE || telegramCfg().apiBase || "https://api.telegram.org").replace(/\/$/, ""); }
+async function tgApi(method, payload = {}, timeoutMs = 35000) {
+  const token = telegramToken();
+  if (!token) throw httpErr(502, "Token Telegram absent : définissez la variable d'environnement " + (telegramCfg().botTokenEnv || "TELEGRAM_BOT_TOKEN") + " dans server.env puis redémarrez Mybots");
+  const res = await fetch(`${telegramApiBase()}/bot${token}/${method}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload), signal: AbortSignal.timeout(timeoutMs) });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok || j.ok === false) throw httpErr(502, `Telegram ${method}: ${j.description || ("HTTP " + res.status)}`);
+  return j.result;
+}
+async function sendTelegram(chatId, text) {
+  if (!chatId || !text) return;
+  for (let i = 0; i < text.length; i += 4000) {
+    try { await tgApi("sendMessage", { chat_id: chatId, text: text.slice(i, i + 4000), disable_web_page_preview: true }, 15000); }
+    catch (e) { console.error("[telegram] envoi:", e.message); }
+  }
+}
+function telegramChannelFor(chat) {
+  const cfg = telegramCfg();
+  cfg.chats ??= {};
+  const key = String(chat.id);
+  let map = cfg.chats[key];
+  if (!map || !S.channels[map.channelId]) {
+    const wanted = cfg.defaultChannelId && S.channels[cfg.defaultChannelId] ? cfg.defaultChannelId : null;
+    if (!wanted) {
+      const name = `Telegram ${(chat.title || chat.username || chat.first_name || key)}`.slice(0, 80);
+      const c = { id: "ch_" + uid(), name, topic: `Canal Telegram ${key}`, memberIds: Object.keys(S.agents), documents: [], tasks: [], sequenceSteps: [], createdAt: new Date().toISOString() };
+      S.channels[c.id] = c;
+      map = { channelId: c.id, agentId: null };
+    } else {
+      map = { channelId: wanted, agentId: null };
+    }
+    cfg.chats[key] = map; store.save();
+  }
+  return map;
+}
+async function processTelegramUpdate(update) {
+  const msg = update.message;
+  if (!msg || !msg.text) return;
+  const cfg = telegramCfg();
+  const userId = msg.from?.id;
+  const chat = msg.chat;
+  const text = String(msg.text).trim();
+  const allowed = (cfg.allowedUserIds || []).map(Number);
+  const isAllowed = allowed.includes(Number(userId));
+  const send = (t) => sendTelegram(chat.id, t);
+  if (text.startsWith("/start") || text.startsWith("/id")) {
+    return send(`🤖 Mybots Telegram\nVotre ID utilisateur : ${userId}\nID de ce chat : ${chat.id}\n${isAllowed ? "✅ Autorisé : envoyez un message, il sera traité par les agents du canal lié." : "⛔ Non autorisé : ajoutez votre ID dans Réglages › Telegram (champ Utilisateurs autorisés), puis réessayez."}\nCommandes : /canal (lier un canal), /agent <id> (agent ciblé), /tous (diffusion), /aide`);
+  }
+  if (!isAllowed) return send(`⛔ Non autorisé. Votre ID : ${userId} — ajoutez-le dans Mybots (Réglages › Telegram) si c'est bien vous.`);
+  if (text.startsWith("/aide") || text.startsWith("/help")) {
+    return send("Commandes :\n/canaux — lister les canaux Mybots\n/canal <id|nom> — lier ce chat à un canal\n/agent <id|nom> — cibler un agent\n/tous — revenir à la diffusion à tous les membres\n/id — afficher mon ID\nTout autre message est envoyé aux agents du canal lié.");
+  }
+  if (text.startsWith("/canaux")) {
+    const list = Object.values(S.channels).map((c) => `• ${c.name} (id ${c.id})`).join("\n") || "(aucun canal)";
+    return send(`Canaux Mybots :\n${list}\nPour lier ce chat : /canal <id>`);
+  }
+  if (text.startsWith("/canal ")) {
+    const arg = text.slice(7).trim();
+    const target = Object.values(S.channels).find((c) => c.id === arg || c.name.toLowerCase() === arg.toLowerCase());
+    if (!target) return send("Canal introuvable. /canaux pour la liste.");
+    cfg.chats ??= {}; cfg.chats[String(chat.id)] = { ...(cfg.chats[String(chat.id)] || {}), channelId: target.id };
+    store.save(); return send(`✅ Ce chat est lié au canal « ${target.name} ».`);
+  }
+  if (text.startsWith("/agent ")) {
+    const arg = text.slice(7).trim();
+    const target = Object.values(S.agents).find((a) => a.id === arg || a.name.toLowerCase() === arg.toLowerCase());
+    if (!target) return send("Agent introuvable. IDs : " + Object.values(S.agents).map((a) => a.id).join(", "));
+    const map = telegramChannelFor(chat); map.agentId = target.id; store.save();
+    return send(`✅ Messages ciblés vers ${target.name} dans ce chat. (/tous pour annuler)`);
+  }
+  if (text.startsWith("/tous")) {
+    const map = telegramChannelFor(chat); map.agentId = null; store.save();
+    return send("✅ Diffusion à tous les agents du canal rétablie.");
+  }
+  const map = telegramChannelFor(chat);
+  const channel = S.channels[map.channelId];
+  if (!channel) return send("⛔ Canal lié introuvable, reconnectez avec /canaux puis /canal <id>.");
+  const targets = (map.agentId && S.agents[map.agentId] ? [map.agentId] : channel.memberIds).filter((id) => S.agents[id]);
+  if (!targets.length) return send("⛔ Aucun agent dans ce canal — ajoutez-en un dans Mybots (Modifier le canal).");
+  targets.forEach((aid, i) => enqueueDelivery({ agentId: aid, channelId: channel.id, prompt: text, source: "telegram", telegramChatId: chat.id, recordUserMessage: i === 0 }));
+}
+async function telegramPollLoop() {
+  for (;;) {
+    try {
+      const cfg = telegramCfg();
+      if (!cfg.enabled || !telegramToken()) { await new Promise((r) => setTimeout(r, 3000)); continue; }
+      const updates = await tgApi("getUpdates", { offset: Number(cfg.offset || 0), timeout: 25, allowed_updates: ["message"] }, 40000);
+      if (!updates?.length) { await new Promise((r) => setTimeout(r, 1000)); continue; }
+      for (const u of updates) {
+        cfg.offset = Math.max(Number(cfg.offset || 0), Number(u.update_id) + 1);
+        try { await processTelegramUpdate(u); } catch (e) { console.error("[telegram] update:", e.message); }
+        store.save();
+      }
+    } catch (e) {
+      console.error("[telegram] boucle:", e.message);
+      await new Promise((r) => setTimeout(r, 5000));
+    }
+  }
+}
+
+function enqueueDelivery({ agentId, channelId = null, prompt, clientMessageId = null, source = "ui", routineId = null, taskId = null, routineTrigger = null, recordUserMessage = true, telegramChatId = null }) {
   const agent = S.agents[agentId]; if (!agent) throw httpErr(404, `Agent introuvable: ${agentId}`);
   if (clientMessageId) { // idempotence (comme la CLI OpenBot: un POST rejoué ne duplique pas)
     const ex = Object.values(S.deliveries).find((d) => d.clientMessageId === clientMessageId && d.agentId === agentId);
     if (ex) return ex;
   }
   const key = threadKeyFor(agentId, channelId);
-  const d = { id: "del_" + uid(), agentId, channelId, threadKey: key, prompt, clientMessageId, source, routineId, taskId, routineTrigger,
+  const d = { id: "del_" + uid(), agentId, channelId, threadKey: key, prompt, clientMessageId, source, routineId, taskId, routineTrigger, telegramChatId,
     status: "queued", answer: null, error: null, createdAt: new Date().toISOString(), startedAt: null, endedAt: null };
   S.deliveries[d.id] = d;
   if (recordUserMessage) (S.threads[key] ??= []).push({ id: "msg_" + uid(), role: "user", agentId, text: prompt, ts: d.createdAt, deliveryId: d.id });
@@ -202,9 +306,13 @@ async function runDelivery(d) {
           }
         });
     }
+    // Réponse Telegram directe (message venu de Telegram) ou notification de routine.
+    if (d.telegramChatId) sendTelegram(d.telegramChatId, d.answer).catch(() => {});
+    else if (rt?.telegramChatId) sendTelegram(rt.telegramChatId, `${d.answer}\n\n— Généré par Mybots (routine « ${rt.name} »)`).catch(() => {});
   } catch (e) {
     d.status = ac.signal.aborted ? "cancelled" : "failed"; d.error = String(e.message || e).slice(0, 2000);
     if (d.taskId && d.channelId) { const t = (S.channels[d.channelId]?.tasks || []).find((x) => x.id === d.taskId); if (t) { t.status = "failed"; t.updatedAt = new Date().toISOString(); } }
+    if (d.telegramChatId) sendTelegram(d.telegramChatId, `⚠️ Échec : ${d.error}`).catch(() => {});
     if (d.routineId && (d.routineTrigger === "schedule" || d.routineTrigger === "retry")) {
       const rr = S.routines[d.routineId];
       if (rr?.retryUntilSuccess) {
@@ -609,7 +717,7 @@ async function handleApi(req, res, path, query, isV1) {
         schedule: body.schedule || "cron", cron: body.cron || null, runAt: body.runAt || null, intervalMs: body.intervalMs || null,
         webhookSecret: body.schedule === "webhook" ? (body.webhookSecret || randomBytes(16).toString("base64url")) : null,
         checkScript: body.checkScript || null, allowShell: body.allowShell || false, enabled: body.enabled ?? true, lastRuns: [], lastRunAt: null,
-        mailSearch: body.mailSearch || null, mailSendTo: body.mailSendTo || null, mailSendSubject: body.mailSendSubject || null,
+        mailSearch: body.mailSearch || null, mailSendTo: body.mailSendTo || null, mailSendSubject: body.mailSendSubject || null, telegramChatId: body.telegramChatId || null,
         retryUntilSuccess: body.retryUntilSuccess || false, retryPending: false, retryCount: 0 };
       r.nextRunAt = computeNext(r); S.routines[r.id] = r; store.save(); return sendJson(res, 201, publicRoutine(r));
     }
@@ -679,6 +787,14 @@ async function handleApi(req, res, path, query, isV1) {
     return sendJson(res, 200, { provider: rest[1], models });
   }
   if (rest[0] === "skills" && req.method === "GET") return sendJson(res, 200, await listSkills());
+  if (rest[0] === "telegram") {
+    if (rest[1] === "status" && req.method === "GET")
+      return sendJson(res, 200, { enabled: !!telegramCfg().enabled, tokenPresent: !!telegramToken(), bot: tgBotInfo, allowedUserIds: telegramCfg().allowedUserIds || [], chats: Object.keys(telegramCfg().chats || {}).length });
+    if (rest[1] === "test" && req.method === "POST") {
+      tgBotInfo = await tgApi("getMe", {}, 15000);
+      return sendJson(res, 200, { ok: true, bot: tgBotInfo });
+    }
+  }
   if (rest[0] === "mail") {
     if (rest[1] === "test" && req.method === "POST") return sendJson(res, 200, await callMail({ action: "test", imap: resolveMailCfg("imap") }));
     if (rest[1] === "fetch" && req.method === "POST") return sendJson(res, 200, await mailFetch(body.criteria || {}));
@@ -710,6 +826,7 @@ async function handleApi(req, res, path, query, isV1) {
     if (req.method === "PATCH" || req.method === "POST") {
       for (const k of ["maxParallel", "historyLimit", "defaultTimeoutMs", "allowShell"]) if (body[k] !== undefined) S.settings[k] = body[k];
       if (body.mail) { S.settings.mail ??= { imap: {}, smtp: {} }; for (const sec of ["imap", "smtp"]) if (body.mail[sec]) S.settings.mail[sec] = { ...(S.settings.mail[sec] || {}), ...body.mail[sec] }; }
+      if (body.telegram) S.settings.telegram = { ...(S.settings.telegram || {}), ...body.telegram, chats: body.telegram.chats ?? S.settings.telegram?.chats ?? {} };
       if (body.httpProviders) for (const [k, v] of Object.entries(body.httpProviders)) {
         if (v === null) delete S.settings.httpProviders[k]; // suppression d'un fournisseur personnalisé
         else S.settings.httpProviders[k] = { ...(S.settings.httpProviders[k] || {}), ...v };
@@ -783,6 +900,7 @@ const server = createServer(async (req, res) => {
     return sendJson(res, code, { error: String(e.message || e) });
   }
 });
+telegramPollLoop().catch((e) => console.error("[telegram] démarrage:", e.message));
 server.listen(PORT, HOST, () => {
   console.log(`\n🤖 Mybots ${VERSION} — http://${HOST}:${PORT}`);
   console.log(`   Données : ${DATA_DIR}`);

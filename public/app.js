@@ -657,12 +657,13 @@ function openRoutineEditor(r) {
   f.mailFolder.value = ms.folder || "INBOX"; f.mailMax.value = ms.maxMessages || 20;
   f.mailFrom.value = ms.fromContains || ""; f.mailSubject.value = ms.subjectContains || "";
   f.mailSince.value = ms.sinceDays ?? 0; f.mailSendTo.value = r.mailSendTo || "";
+  f.telegramChatId.value = r.telegramChatId || "";
   syncRoutineSchedule();
   $("#routineDialog").showModal();
 }
 bindDialog("#routineDialog", "#newRoutineBtn", async (d) => {
   const mailSearch = d.mailEnabled ? { folder: d.mailFolder || "INBOX", maxMessages: Math.min(100, Math.max(1, Number(d.mailMax) || 20)), unread: !!d.mailUnread, fromContains: d.mailFrom || "", subjectContains: d.mailSubject || "", sinceDays: Number(d.mailSince) || 0 } : null;
-  const payload = { name: d.name, agentId: d.agentId, prompt: d.prompt, schedule: d.schedule, cron: d.cron || undefined, intervalMs: d.intervalMs ? Number(d.intervalMs) : undefined, runAt: d.runAt ? new Date(d.runAt).toISOString() : undefined, checkScript: d.checkScript || undefined, allowShell: !!d.allowShell, retryUntilSuccess: !!d.retryUntilSuccess, mailSearch, mailSendTo: d.mailSendTo || null };
+  const payload = { name: d.name, agentId: d.agentId, prompt: d.prompt, schedule: d.schedule, cron: d.cron || undefined, intervalMs: d.intervalMs ? Number(d.intervalMs) : undefined, runAt: d.runAt ? new Date(d.runAt).toISOString() : undefined, checkScript: d.checkScript || undefined, allowShell: !!d.allowShell, retryUntilSuccess: !!d.retryUntilSuccess, mailSearch, mailSendTo: d.mailSendTo || null, telegramChatId: d.telegramChatId || null };
   if (editingRoutineId) { await api(`/api/routines/${editingRoutineId}`, { method: "PATCH", body: JSON.stringify(payload) }); editingRoutineId = null; }
   else await api("/api/routines", { method: "POST", body: JSON.stringify(payload) });
 }, () => {
@@ -705,7 +706,7 @@ async function renderPresets() {
       setCb("mailEnabled", !!p.mailSearch); setCb("mailUnread", !!ms.unread);
       f.mailFolder.value = ms.folder || "INBOX"; f.mailMax.value = ms.maxMessages || 20;
       f.mailFrom.value = ms.fromContains || ""; f.mailSubject.value = ms.subjectContains || "";
-      f.mailSince.value = ms.sinceDays ?? 1; f.mailSendTo.value = p.mailSendTo || "";
+      f.mailSince.value = ms.sinceDays ?? 1; f.mailSendTo.value = p.mailSendTo || ""; f.telegramChatId.value = p.telegramChatId || "";
       editingRoutineId = null; $("#routineDialogTitle").textContent = "Nouvelle routine"; $("#routineSaveBtn").textContent = "Créer";
       syncRoutineSchedule();
       $("#routineDialog").showModal();
@@ -809,6 +810,13 @@ async function loadSettingsPanel() {
     $("#mSmtpHost").value = mail.smtp?.host || ""; $("#mSmtpPort").value = mail.smtp?.port || 587;
     $("#mSmtpUser").value = mail.smtp?.user || ""; $("#mSmtpPassEnv").value = mail.smtp?.passwordEnv || "SMTP_PASSWORD";
     $("#mSmtpFrom").value = mail.smtp?.from || ""; $("#mSmtpTo").value = mail.smtp?.to || "";
+    const tg = st.telegram || {};
+    $("#tgEnabled").checked = !!tg.enabled;
+    $("#tgTokenEnv").value = tg.botTokenEnv || "TELEGRAM_BOT_TOKEN";
+    $("#tgAllowed").value = (tg.allowedUserIds || []).join("\n");
+    const tgSel = $("#tgDefaultChannel");
+    tgSel.innerHTML = `<option value="">Créer un canal automatique par chat</option>` + channels.map((c) => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join("");
+    tgSel.value = tg.defaultChannelId || "";
   }
   const mcp = await api("/api/mcp").catch(() => []);
   $("#mcpOut").textContent = mcp.length ? mcp.map((m) => `${m.name}: ${m.command}`).join("\n") : "(aucun serveur MCP configuré — POST /api/mcp {name,command,args})";
@@ -842,6 +850,23 @@ $("#mailPreset").onchange = (e) => {
   const presets = { gmail: ["imap.gmail.com", 993, "smtp.gmail.com", 587], outlook: ["imap-mail.outlook.com", 993, "smtp-mail.outlook.com", 587] };
   const p = presets[e.target.value]; if (!p) return;
   $("#mImapHost").value = p[0]; $("#mImapPort").value = p[1]; $("#mSmtpHost").value = p[2]; $("#mSmtpPort").value = p[3];
+};
+function readTelegramSettings() {
+  const allowed = [...new Set($("#tgAllowed").value.split(/[\s,;]+/).map((s) => Number(s.trim())).filter((n) => Number.isFinite(n) && n !== 0))];
+  return { telegram: { enabled: $("#tgEnabled").checked, botTokenEnv: $("#tgTokenEnv").value.trim() || "TELEGRAM_BOT_TOKEN", allowedUserIds: allowed, defaultChannelId: $("#tgDefaultChannel").value || null } };
+}
+$("#saveTelegramBtn").onclick = async () => {
+  const b = $("#saveTelegramBtn"); busy(b, true, "Enregistrement…");
+  try { await api("/api/settings", { method: "PATCH", body: JSON.stringify(readTelegramSettings()) }); setResult($("#tgResult"), "✅ Telegram enregistré. Pensez au token dans server.env + redémarrage du serveur."); }
+  catch (e) { setResult($("#tgResult"), "⚠️ " + e.message, false); } finally { busy(b, false); }
+};
+$("#testTelegramBtn").onclick = async () => {
+  $("#tgResult").textContent = "Connexion Telegram en cours…";
+  try {
+    await api("/api/settings", { method: "PATCH", body: JSON.stringify(readTelegramSettings()) });
+    const r = await api("/api/telegram/test", { method: "POST", body: "{}" });
+    $("#tgResult").textContent = `✅ Bot connecté : @${r.bot.username} (${r.bot.first_name || ""})`;
+  } catch (e) { $("#tgResult").textContent = "⚠️ " + e.message; }
 };
 $("#logoutBtn").onclick = () => { localStorage.removeItem("mybots_token"); token = ""; showLogin(); };
 $("#loginBtn").onclick = () => { token = sanitizeToken($("#tokenInput").value); enter(); };
