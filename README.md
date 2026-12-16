@@ -13,6 +13,11 @@ sans compte cloud, sans télémétrie, et avec vos clés API dans l'environnemen
 
 ![Page principale de Mybots — agents, canaux et chat](docs/screenshot.png)
 
+## 🪟 Éditions Windows
+
+- **[Mybots-Win10-Plus](https://github.com/jassorx-design/Mybots-Win10-Plus)** — Windows 10/11, version complète (Node.js)
+- **[Mybots-Win7-Lite](https://github.com/jassorx-design/Mybots-Win7-Lite)** — édition spéciale Windows 7 (Python 3.8 embarqué)
+
 ## Démarrage rapide (local)
 
 ```bash
